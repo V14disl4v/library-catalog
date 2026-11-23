@@ -1,0 +1,23 @@
+from functools import lru_cache
+from typing import Literal
+from pydantic import PostgresDsn
+from pydantic_settings import SettingsConfigDict, BaseSettings
+
+
+class Settings(BaseSettings):
+    app_name: str = "Library Catalog API"
+    environment: Literal["development", "staging", "production"]
+    debug: bool = False
+    database_url: PostgresDsn
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    api_v1_prefix: str = "/api/v1"
+    database_pool_size: int = 20
+
+    model_config = SettingsConfigDict(env_file=".env")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+settings = get_settings()
