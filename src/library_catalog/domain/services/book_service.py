@@ -1,22 +1,31 @@
 from datetime import datetime
+import logging
 
 from ..mappers.book_mapper import BookMapper
 from src.library_catalog.data.repositories.book_repository import BookRepository
 from src.library_catalog.domain.exceptions import BookNotFoundException, InvalidPagesException, AppException, BookAlreadyExistsException
 from src.library_catalog.api.v1.schemas.book import BookUpdate, BookCreate
-from src.library_catalog.domain.exceptions import InvalidYearException
+from src.library_catalog.domain.exceptions import InvalidYearException, OpenLibraryException, OpenLibraryTimeoutException
 from uuid import UUID
 
 from ...api.v1.schemas.book import ShowBook
+from ...external.openlibrary.client import OpenLibraryClient
 
+
+logger = logging.getLogger(__name__)
 
 class BookService:
     """Получаем книгу по id
     принимает объект BookRepository c открытой сессией
     возврает ShowBook либо raise BookNotFoundException
     """
-    def __init__(self, book_repository: BookRepository):
+    def __init__(self, book_repository: BookRepository, openlibrary: OpenLibraryClient):
         self.book_repo = book_repository
+        self.ol_client = openlibrary
+
+    async def _enrich_book_data(self, book_create: BookCreate) -> dict | None:
+        result = await self.ol_client.enrich(book_create.title, book_create.author, book_create.isbn)
+        return result or None
 
     @staticmethod
     def _validate_year(year: int):
@@ -93,7 +102,14 @@ class BookService:
             if existing is not None:
                 raise BookAlreadyExistsException(book_new.isbn)
 
+        try:
+            extra = await self._enrich_book_data(book_new)
+        except (OpenLibraryException, OpenLibraryTimeoutException) as exc:
+            logger.warning("Не удалось получить данные Open Library: %s", exc)
+            extra = None
+
         data = book_new.model_dump(exclude_unset=True)
+        data["extra"] = extra
 
         obj = await self.book_repo.create(**data)
 

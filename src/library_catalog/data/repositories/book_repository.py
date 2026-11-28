@@ -1,9 +1,8 @@
-from typing import Generic, TypeVar
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
-from sqlalchemy import select, inspect, func
+from sqlalchemy import select, func
 from sqlalchemy.sql import ColumnElement
-from base_repository import BaseRepository
+from .base_repository import BaseRepository
 from src.library_catalog.data.models.book import Book
 
 
