@@ -2,6 +2,7 @@ from src.library_catalog.external.base.base_client import BaseApiClient
 from src.library_catalog.domain.exceptions import OpenLibraryTimeoutException, OpenLibraryException
 import httpx
 from src.library_catalog.external.openlibrary.schemas import OpenLibrarySearchDoc, OpenLibrarySearchResponse
+from pydantic import ValidationError
 
 
 class OpenLibraryClient(BaseApiClient):
@@ -19,38 +20,54 @@ class OpenLibraryClient(BaseApiClient):
         except httpx.HTTPError as exc:
             raise OpenLibraryException(str(exc)) from exc
 
-
-    async def search_by_isbn(self, isbn: str) -> dict:
-        response = await self._get("/search.json", params={"isbn": isbn,
-                                                           "limit": 1, "fields": "title,cover_i,subject"})
-
+    def _parse_search_response(self, response: dict | None) -> dict:
         if response is None:
             return {}
 
-        validate = OpenLibrarySearchResponse.model_validate(response)
+        try:
+            parsed_response = OpenLibrarySearchResponse.model_validate(response)
+        except ValidationError as exc:
+            raise OpenLibraryException("Invalid search response") from exc
 
-        if not validate.docs:
+        if not parsed_response.docs:
             return {}
 
-        return self._extract_book_data(validate.docs[0])
+        return self._extract_book_data(parsed_response.docs[0])
+
+
+    async def search_by_isbn(self, isbn: str) -> dict:
+        response = await self._get("/search.json", params={"isbn": isbn,
+                                                           "limit": 1, "fields": "title,cover_i,subject,"
+                                                                                 "publisher,language,ratings_average"})
+
+        return self._parse_search_response(response)
 
 
     async def search_by_title_author(self, title: str, author: str) -> dict:
         response = await self._get("/search.json", params={"title": title, "author": author,
-                                                           "limit": 1, "fields": "cover_i,subject"})
-        docs = response.get("docs", []) if response else []
-        return self._extract_book_data(docs[0]) if docs else {}
+                                                           "limit": 1, "fields": "title,cover_i,subject,"
+                                                                                 "publisher,language,ratings_average"})
 
-    def _extract_book_data(self, doc: dict) -> dict:
+        return self._parse_search_response(response)
+
+
+    def _extract_book_data(self, obj: OpenLibrarySearchDoc) -> dict:
         result = {}
 
-        cover_id = doc.get("cover_i")
-        if cover_id:
-            result["cover_url"] = f"https://covers.openlibrary.org/b/id/{cover_id}-L.jpg"
+        if obj.cover_i:
+            result["cover_url"] = f"https://covers.openlibrary.org/b/id/{obj.cover_i}-L.jpg"
 
-        subject = doc.get("subject")
-        if subject:
-            result["subjects"] = subject[:10]
+        if obj.subject:
+            result["subjects"] = obj.subject[:10]
+
+        if obj.language:
+            result["language"] = obj.language[0]
+
+        if obj.publisher:
+            result["publisher"] = obj.publisher[0]
+
+        if obj.ratings_average is not None:
+            result["rating"] = obj.ratings_average
 
         return result
 

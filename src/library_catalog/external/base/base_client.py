@@ -1,6 +1,9 @@
 import httpx
 from abc import ABC, abstractmethod
 import asyncio
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class BaseApiClient(ABC):
@@ -27,12 +30,15 @@ class BaseApiClient(ABC):
             headers: dict | None = None,
     ) -> dict | None:
         url = self._build_url(path)
-
         total_attempts = max(1, self.retries)
 
         for attempt in range(total_attempts):
+            is_last_attempt = attempt == total_attempts - 1
+            logger.debug(
+                "%s %s: attempt %d/%d", method, url, attempt + 1, total_attempts
+            )
+
             try:
-                is_last_attempt = attempt == self.retries - 1
                 response = await self.base_client.request(
                     method=method,
                     url=url,
@@ -46,15 +52,22 @@ class BaseApiClient(ABC):
                 return response.json()
 
             except httpx.HTTPStatusError as exc:
-                is_server_error = 500 <= exc.response.status_code < 600
-                if not is_server_error or is_last_attempt:
+                status_code = exc.response.status_code
+                is_server_error = 500 <= status_code < 600
+                if is_last_attempt or not is_server_error:
                     raise
-                await asyncio.sleep(self.backoff * 2 ** attempt)
+                reason = f"HTTP {status_code}"
 
-            except httpx.TimeoutException as exc:
+            except httpx.TimeoutException:
                 if is_last_attempt:
                     raise
-                await asyncio.sleep(self.backoff * 2 ** attempt)
+                reason = "request timed out"
+
+            delay = self.backoff * 2 ** attempt
+            logger.warning(
+                "%s %s failed (%s). Retrying in %.2f seconds",method,url,reason,delay,)
+            await asyncio.sleep(self.backoff * 2 ** attempt)
+
 
     async def _get(self, path: str, **kwargs) -> dict:
         return await self._request("GET", path, **kwargs)
