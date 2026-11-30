@@ -1,12 +1,11 @@
-import asyncio
+from src.library_catalog.api.v1.schemas.common import (
+    PaginatedResponse,
+    PaginationParams,
+)
 
-from src.library_catalog.external.openlibrary.client import OpenLibraryClient
-from src.library_catalog.api.v1.schemas.common import PaginationParams
+params = PaginationParams(page=1, page_size=20)
+response = PaginatedResponse[int].create(
+    items=[41, 42], total=0, params=params
+)
 
-async def main() -> None:
-    client = OpenLibraryClient()
-    try:
-        result = await client.search_by_isbn("9780441172719")
-        print(result)
-    finally:
-        await client.close()
+print(response.model_dump())
