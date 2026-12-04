@@ -36,3 +36,7 @@ async def check_db_connection(engine: AsyncEngine) -> bool:
             return True
     except Exception:
         return False
+
+
+async def dispose_engine() -> None:
+    await engine.dispose()
